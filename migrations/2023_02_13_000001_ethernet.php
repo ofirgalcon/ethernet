@@ -1,14 +1,30 @@
 <?php
+
 use Illuminate\Database\Schema\Blueprint;
 use Illuminate\Database\Migrations\Migration;
 use Illuminate\Database\Capsule\Manager as Capsule;
 
+/**
+ * Create ethernet table.
+ *
+ * History: migrations were deleted (83e1abd2). An earlier follow-up migration
+ * reused class name Ethernet and called create() for alter columns, which
+ * broke migrate. Restored as a single init migration (class name must match
+ * filename stem for Illuminate's Migrator).
+ */
 class Ethernet extends Migration
 {
+    private $tableName = 'ethernet';
+
     public function up()
     {
         $capsule = new Capsule();
-        $capsule::schema()->create('ethernet', function (Blueprint $table) {
+
+        if ($capsule::schema()->hasTable($this->tableName)) {
+            return;
+        }
+
+        $capsule::schema()->create($this->tableName, function (Blueprint $table) {
             $table->increments('id');
             $table->string('serial_number')->nullable();
             $table->string('name')->nullable();
@@ -30,7 +46,7 @@ class Ethernet extends Migration
             $table->string('mac_address')->nullable();
             $table->string('product_id')->nullable();
             $table->string('device_type')->nullable();
-            
+
             $table->index('serial_number');
             $table->index('name');
             $table->index('device_id');
@@ -50,12 +66,12 @@ class Ethernet extends Migration
             $table->index('mac_address');
             $table->index('product_id');
             $table->index('device_type');
-         });
+        });
     }
-    
+
     public function down()
     {
         $capsule = new Capsule();
-        $capsule::schema()->dropIfExists('ethernet');
+        $capsule::schema()->dropIfExists($this->tableName);
     }
 }

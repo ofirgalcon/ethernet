@@ -1,1 +1,6 @@
-{"name":"ofirgalcon/ethernet","license":"MIT","description":"Ethernet module for munkireport."}
+{
+    "name": "ofirgalcon/ethernet",
+    "description": "Ethernet module for munkireport.",
+    "license": "MIT",
+    "homepage": "https://github.com/ofirgalcon/ethernet"
+}

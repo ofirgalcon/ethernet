@@ -4,11 +4,16 @@
     "reporttitle": "Ethernet Report",
     "ethernet": "Ethernet",
     "report": "Ethernet Report",
+    "list_tooltip": "Ethernet listing",
+    "report_tooltip": "Ethernet report",
     "device_id": "Device ID",
     "name": "Name",
     "BSD_Device_Name": "Port",
     "driver": "Driver",
     "max_link_speed": "Max Link Speed",
+    "current_link_speed": "Current Link Speed",
+    "link_active": "Link Active",
+    "current_media": "Current Media",
     "pcie_link_speed": "PCIe Link Speed",
     "pcie_link_width": "PCIe Link Width",
     "revision_id": "Revision ID",
@@ -17,14 +22,16 @@
     "vendor_id": "Vendor ID",
     "avb_support": "AVB Support",
     "bus": "Bus",
-    "mac_address": "MAC Adress",
+    "mac_address": "MAC Address",
     "product_name": "Product Name",
     "usb_device_speed": "USB Port Speed",
     "product_id": "Product ID",
     "vendor_name": "Vendor Name",
     "device_type": "Device Type",
     "devices": "Ethernet Devices",
-    "speeds": "Ethernet Speeds"
+    "speeds": "Ethernet Speeds",
+    "tooltips": {
+        "devices": "Ethernet adapters. Click one to list matching clients.",
+        "speeds": "Ethernet max link speeds. Click one to list matching clients."
+    }
 }
-
-

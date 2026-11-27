@@ -2,8 +2,9 @@ type: scrollbox
 widget_id: ethernet_devices-widget
 api_url: /module/ethernet/get_ethernet_devices
 i18n_title: ethernet.devices
-icon: fa-credit-card-alt
+icon: fa-network-wired
 listing_link: /show/listing/ethernet/ethernet
 search_key: name
-i18nEmptyResult: ethernet.no_ethernet
+i18n_empty_result: ethernet.no_ethernet
 badge: count
+i18n_tooltip: ethernet.tooltips.devices

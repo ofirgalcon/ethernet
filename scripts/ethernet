@@ -1,111 +1,196 @@
 #!/usr/local/munkireport/munkireport-python3
 '''Author ofirgalcon based on code by tuxudo
 Refactored for python3 by Rick Heil'''
-​
+
+__version__ = '1.4'
+
 import re
 import subprocess
 import os
 import sys
-​
+
 sys.path.insert(0, '/usr/local/munki')
 sys.path.insert(0, '/usr/local/munkireport')
-​
+
 # pylint: disable=E0611,E0401,C0413
 from munkilib import FoundationPlist
 # pylint: enable=E0611,E0401,C0413
-​
-def extract_speed(string):
-    '''Calculates the interface speed in Gb/s for the given string'''
-    result = re.search(r"\d+", string)
-    numeric_part = int(result.group())
-    speed = numeric_part / 1000.0
-    if speed.is_integer():
-        formatted_speed = f"{speed:.4g} Gb/s"
-    else:
-        formatted_speed = f"{speed:.1f} Gb/s"
-    return formatted_speed
-​
-def convert_name_speed(device_name):
-    '''Converts the name of the interface into a speed capability'''
-    result = re.search(r'.*10\/?100\/?1000', device_name)
-    if result is not None:
-        return "1 Gb/s"
-    if device_name == "USB 10/100 LAN":
-        return "0.1 Gb/s"
-​
-    # if the above were not successful, use the below map to manually set speeds
-    link_speed_map = {
-        "Apple AQC107-AFW": "10Gb/s",
-        "Dell Universal Dock D6000": "1 Gb/s",
-        "AX88179A": "1 Gb/s",
-        "Broadcom 57765-B0": "1 Gb/s",
-        "Broadcom 57766-A1": "1 Gb/s",
-        "Broadcom 57765-A0": "1 Gb/s",
-        "Intel 82574L": "1 Gb/s",
-        "Belkin USB-C LAN": "1 Gb/s",
-        "Broadcom 57762-A0": "1 Gb/s",
-        "ALOGIC CH2 Compact Docking Station": "1 Gb/s"
-    }
-​
-    return link_speed_map.get(device_name, "")
-​
+
+# Vendor ID → name resolution is done server-side (Ethernet_model).
+# Client sends vendor_id and any System Profiler vendor_name as-is.
+
+# Name → max capability in megabit/s
+LINK_SPEED_NAME_MAP = {
+    "Apple AQC107-AFW": 10000,
+    "Dell Universal Dock D6000": 1000,
+    "AX88179A": 1000,
+    "Broadcom 57765-B0": 1000,
+    "Broadcom 57766-A1": 1000,
+    "Broadcom 57765-A0": 1000,
+    "Intel 82574L": 1000,
+    "Belkin USB-C LAN": 1000,
+    "Broadcom 57762-A0": 1000,
+    "ALOGIC CH2 Compact Docking Station": 1000,
+    "ThinkPad Lan": 1000,
+    "ALOGIC DX2 Docking Station": 1000,
+    "ALOGIC DX3 Docking Station": 1000,
+    "USB 10/100 LAN": 100,
+}
+
+def speed_to_mbps(value, localization=None):
+    '''Parse profiler / legacy text / int into megabit/s (int) or None'''
+    if value is None or value == '':
+        return None
+
+    if isinstance(value, bool):
+        return None
+    if isinstance(value, int):
+        return value if value >= 0 else None
+    if isinstance(value, float):
+        return int(value) if value >= 0 else None
+
+    string = str(value).strip()
+    if not string:
+        return None
+
+    localization = localization or {}
+    if string in localization:
+        localized = str(localization[string]).strip()
+        if localized:
+            string = localized
+
+    # Profiler key: ethernet_speed_1000
+    match = re.search(r'ethernet_speed_(\d+)', string, re.IGNORECASE)
+    if match:
+        return int(match.group(1))
+
+    # Human Gb/s (legacy client / display strings)
+    match = re.match(r'^(\d+(?:\.\d+)?)\s*Gb/?s$', string, re.IGNORECASE)
+    if match:
+        return int(round(float(match.group(1)) * 1000))
+
+    # Human Mb/s
+    match = re.match(r'^(\d+(?:\.\d+)?)\s*Mb/?s$', string, re.IGNORECASE)
+    if match:
+        return int(round(float(match.group(1))))
+
+    # Bare integer = already Mbps
+    if re.match(r'^\d+$', string):
+        return int(string)
+
+    match = re.search(r'\d+', string)
+    if match:
+        return int(match.group())
+    return None
+
+def convert_name_speed_mbps(device_name):
+    '''Guess max capability (Mbps) from adapter name'''
+    if not device_name:
+        return None
+    if re.search(r'.*10\/?100\/?1000', device_name):
+        return 1000
+    if device_name in LINK_SPEED_NAME_MAP:
+        return LINK_SPEED_NAME_MAP[device_name]
+    return None
+
 def clean_bus_name(bus_string):
     '''Cleans up bus names'''
     if bus_string == "spethernet_usb_device":
         return "USB"
     if bus_string == "spethernet_pci_device":
         return "PCI"
-    # no match - return unformatted string
     return bus_string
-​
-def convert_vendor_name(vendor_code):
-    '''Transforms hex vendor codes into human readable vendor names'''
-    vendor_map = {
-        "0x8086": "Intel",
-        "0x14e4": "Broadcom",
-        "0x1d6a": "Apple Inc.",
-        "0x1022": "AMD",
-        "0x1002": "ATI (AMD)",
-        "0x1b21": "ASMedia Technology",
-        "0x1af4": "Red Hat",
-        "0x8087": "Intel",
-        "0x10de": "NVIDIA",
-        "0x5143": "Qualcomm Atheros",
-        "0x10ec": "Realtek Semiconductor",
-        "0x13b5": "Conexant Systems",
-        "0x1131": "SiS",
-        "0x168c": "Atheros Communications"
-    }
-​
-    return vendor_map.get(vendor_code, vendor_code)
-​
+
+def parse_media_speed_mbps(media_line):
+    '''Extract negotiated speed from ifconfig media line (Mbps)'''
+    if not media_line:
+        return None
+    line = media_line.lower()
+
+    # 10G / 25G / 40G / 100G style first (avoid matching bare "10" in 1000)
+    match = re.search(r'\b(\d+)\s*gbase', line)
+    if match:
+        return int(match.group(1)) * 1000
+
+    match = re.search(r'\b(\d+)\s*base', line)
+    if match:
+        return int(match.group(1))
+
+    return None
+
+def get_ifconfig_link_info():
+    '''Map BSD interface → link_active, current_link_speed, current_media'''
+    info = {}
+    try:
+        out = subprocess.check_output(['/sbin/ifconfig', '-a'], stderr=subprocess.DEVNULL)
+        text = out.decode('utf-8', errors='ignore')
+    except (OSError, subprocess.CalledProcessError):
+        return info
+
+    current = None
+    for raw_line in text.splitlines():
+        line = raw_line.rstrip()
+        header = re.match(r'^([a-zA-Z0-9]+):\s+flags=', line)
+        if header:
+            current = header.group(1)
+            info[current] = {
+                'link_active': 0,
+                'current_link_speed': None,
+                'current_media': None,
+            }
+            continue
+        if current is None:
+            continue
+        stripped = line.strip()
+        if stripped.startswith('media:'):
+            media = stripped[len('media:'):].strip()
+            info[current]['current_media'] = media
+            info[current]['current_link_speed'] = parse_media_speed_mbps(media)
+        elif stripped.startswith('status:'):
+            status = stripped[len('status:'):].strip().lower()
+            info[current]['link_active'] = 1 if status == 'active' else 0
+    return info
+
 def get_ethernet_info():
     '''Uses system profiler to get Ethernet info for a machine.'''
     cmd = ['/usr/sbin/system_profiler', 'SPEthernetDataType', '-xml']
-    with subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE) as proc:
-        out = proc.communicate()
-​
     try:
-        return FoundationPlist.readPlistFromString(out[0])[0]['_items']
-    except:
-        return {}
-​
-def flatten_ethernet_info(array, localization):
-    '''Un-nest Ethernet devices, return array with objects with relevant keys'''
+        with subprocess.Popen(cmd, stdout=subprocess.PIPE, stderr=subprocess.PIPE) as proc:
+            out, _err = proc.communicate()
+        items = FoundationPlist.readPlistFromString(out)[0].get('_items', [])
+        if items is None:
+            return []
+        return list(items)
+    except (IndexError, KeyError, TypeError, OSError, Exception):
+        return []
+
+def flatten_ethernet_info(array, localization, link_info=None):
+    '''Un-nest Ethernet devices, return list of device dicts'''
     out = []
+    link_info = link_info or {}
+    if array is None:
+        return out
+    try:
+        array = list(array)
+    except TypeError:
+        return out
+
     for obj in array:
-        # Return nothing if machine doesn't have Ethernet
-        if 'Ethernet' in obj and obj['Ethernet'] == "no_hardware":
-            return {}
-​
+        try:
+            obj = dict(obj)
+        except (TypeError, ValueError):
+            continue
+
+        if obj.get('Ethernet') == "no_hardware":
+            return []
+
         device = {}
         for item in obj:
-            # Don't process the bus itself
-            if item == '_name' and "ethernet_bus" in obj[item]:
+            if item == '_name' and "ethernet_bus" in str(obj[item]):
                 continue
             match item:
                 case '_items':
-                    out = out + flatten_ethernet_info(obj['_items'], localization)
+                    out = out + flatten_ethernet_info(obj['_items'], localization, link_info)
                 case '_name':
                     device['name'] = obj[item]
                 case 'spethernet_device-id':
@@ -113,12 +198,12 @@ def flatten_ethernet_info(array, localization):
                 case 'spethernet_device_type':
                     try:
                         device['device_type'] = localization[obj[item]].strip()
-                    except KeyError:
+                    except (KeyError, AttributeError, TypeError):
                         device['device_type'] = obj[item]
                 case 'spethernet_driver':
                     device['driver'] = obj[item]
                 case 'spethernet_max_link_speed':
-                    device['max_link_speed'] = extract_speed(obj[item])
+                    device['max_link_speed'] = speed_to_mbps(obj[item], localization)
                 case 'spethernet_pcie_link-speed':
                     device['pcie_link_speed'] = obj[item]
                 case 'spethernet_link-speed':
@@ -141,58 +226,86 @@ def flatten_ethernet_info(array, localization):
                     device['subsystem_vendor_id'] = obj[item]
                 case 'spethernet_vendor-id':
                     device['vendor_id'] = obj[item]
-                    device['vendor_name'] = convert_vendor_name(obj[item])
                 case 'spethernet_vendor_name':
+                    # Pass through; server map is authoritative for known IDs
                     device['vendor_name'] = obj[item]
-                case 'spethernet_usb_device_speed':
-                    device['usb_device_speed'] = obj[item]
                 case 'spethernet_mac_address':
                     device['mac_address'] = obj[item]
                 case 'spusbethernet_mac_address':
                     device['mac_address'] = obj[item]
                 case 'spethernet_SleepProxyCapable':
-                    device['mac_address'] = obj[item]
+                    pass
                 case 'spethernet_avb_support':
                     device['avb_support'] = obj[item]
                 case 'spethernet_product-id':
                     device['product_id'] = obj[item]
-​
-        # generate speed estimates - first by device ID, then name
-        if 'device_id' in device:
-            if device['device_id'] == "0x1533":
-                device['max_link_speed'] = "1 Gb/s"
-        else:
-            device['max_link_speed'] = convert_name_speed(device['name'])
-​
-        ignore_list = ["Apple T1 Controller", "Apple T2 Controller", "iBridge", "iPhone", "iPad", "Studio Display", "USB"]
-        # Only append devices with valid names not on the ignore list
-        if 'name' in device and device['name'] not in ignore_list:
+                case 'spethernet_product_name' | 'spethernet_product-name':
+                    device['product_name'] = obj[item]
+
+        # Max speed: profiler → device-id heuristic → name map
+        if device.get('device_id') == "0x1533":
+            device['max_link_speed'] = 1000
+        elif device.get('max_link_speed') in (None, '') and device.get('name'):
+            guessed = convert_name_speed_mbps(device['name'])
+            if guessed is not None:
+                device['max_link_speed'] = guessed
+
+        # Live link from ifconfig when BSD name is known.
+        # If ifconfig produced no data at all, leave link fields unset.
+        bsd = device.get('BSD_Device_Name')
+        if link_info and bsd and bsd in link_info:
+            device['link_active'] = link_info[bsd].get('link_active', 0)
+            if link_info[bsd].get('current_link_speed') is not None:
+                device['current_link_speed'] = link_info[bsd]['current_link_speed']
+            if link_info[bsd].get('current_media'):
+                device['current_media'] = link_info[bsd]['current_media']
+        elif link_info and bsd:
+            device['link_active'] = 0
+
+        if device.get('name') and not device.get('product_name'):
+            device['product_name'] = device['name']
+
+        ignore_list = [
+            "Apple T1 Controller",
+            "Apple T2 Controller",
+            "iBridge",
+            "iPhone",
+            "iPad",
+            "Studio Display",
+            "USB",
+        ]
+        if device.get('name') and device['name'] not in ignore_list:
             out.append(device)
-​
+
     return out
-​
+
 def main():
     '''Main function'''
-​
-    # Read in English localizations from SystemProfiler
-    # pylint: disable=C0301
-    if os.path.isfile('/System/Library/SystemProfiler/SPEthernetReporter.spreporter/Contents/Resources/en.lproj/Localizable.strings'):
-        localization = FoundationPlist.readPlist('/System/Library/SystemProfiler/SPEthernetReporter.spreporter/Contents/Resources/en.lproj/Localizable.strings').decode('utf-8')
-    elif os.path.isfile('/System/Library/SystemProfiler/SPEthernetReporter.spreporter/Contents/Resources/English.lproj/Localizable.strings'):
-        localization = FoundationPlist.readPlist('/System/Library/SystemProfiler/SPEthernetReporter.spreporter/Contents/Resources/English.lproj/Localizable.strings').decode('utf-8')
-    else:
-        localization = {}
-    #pylint: enable=C0301
-​
-    # Get results
-    result = {}
+
+    localization = {}
+    for path in (
+        '/System/Library/SystemProfiler/SPEthernetReporter.spreporter/Contents/Resources/en.lproj/Localizable.strings',
+        '/System/Library/SystemProfiler/SPEthernetReporter.spreporter/Contents/Resources/English.lproj/Localizable.strings',
+    ):
+        if os.path.isfile(path):
+            try:
+                localization = FoundationPlist.readPlist(path)
+                if isinstance(localization, bytes):
+                    localization = localization.decode('utf-8')
+            except Exception:
+                localization = {}
+            break
+
+    link_info = get_ifconfig_link_info()
     info = get_ethernet_info()
-    result = flatten_ethernet_info(info, localization)
-​
-    # Write ethernet results to cache
+    result = flatten_ethernet_info(info, localization, link_info)
+    if not isinstance(result, list):
+        result = []
+
     cachedir = f'{os.path.dirname(os.path.realpath(__file__))}/cache'
+    os.makedirs(cachedir, exist_ok=True)
     output_plist = os.path.join(cachedir, 'ethernet.plist')
     FoundationPlist.writePlist(result, output_plist)
-​
+
 if __name__ == "__main__":
     main()

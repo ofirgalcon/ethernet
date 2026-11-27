@@ -1,4 +1,5 @@
-i18n_title: ethernet.reporttitle
+i18n_title: ethernet.clienttab
+js_link: module/ethernet/js/ethernet
 not_null_column: name
 table:
   - column: machine.computer_name
@@ -13,9 +14,14 @@ table:
   - {i18n_header: ethernet.name, column: ethernet.name}
   - {i18n_header: ethernet.BSD_Device_Name, column: ethernet.BSD_Device_Name}
   - {i18n_header: ethernet.bus, column: ethernet.bus}
-  - {i18n_header: ethernet.max_link_speed, column: ethernet.max_link_speed}
-  - {i18n_header: ethernet.mac_address, column: ethernet.mac_address}
   - {i18n_header: ethernet.vendor_name, column: ethernet.vendor_name}
+  - {i18n_header: ethernet.product_name, column: ethernet.product_name}
+  - {i18n_header: ethernet.link_active, column: ethernet.link_active, formatter: formatEthernetLinkActive}
+  - {i18n_header: ethernet.current_link_speed, column: ethernet.current_link_speed, formatter: formatEthernetCurrentMbps}
+  - {i18n_header: ethernet.max_link_speed, column: ethernet.max_link_speed, formatter: formatEthernetMbps}
+  - {i18n_header: ethernet.avb_support, column: ethernet.avb_support, formatter: formatEthernetAvb}
+  - {i18n_header: ethernet.mac_address, column: ethernet.mac_address}
+  - {i18n_header: ethernet.device_id, column: ethernet.device_id}
+  - {i18n_header: ethernet.product_id, column: ethernet.product_id}
+  - {i18n_header: ethernet.vendor_id, column: ethernet.vendor_id}
   - {i18n_header: listing.checkin, column: reportdata.timestamp, formatter: timestampToMoment}
-
-

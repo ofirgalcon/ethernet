@@ -1,3 +1,4 @@
+icon: fa-network-wired
 client_tabs:
     ethernet-tab:
         view: ethernet_tab
