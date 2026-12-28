@@ -9,6 +9,13 @@ IP addressing and network *services* remain in the **network** module; this modu
 
 Based on the Thunderbolt module by tuxudo.
 
+Installation
+---
+
+1. Install as `ofirgalcon/ethernet` into `local/modules/ethernet` (or via Composer, copy/link it into `local/modules/ethernet` or add its vendor path to `MODULE_SEARCH_PATHS` — stock MunkiReport 5 does not scan `vendor/ofirgalcon` by default). Add `ethernet` to `MODULES` in `.env` and run `php please migrate` (includes the Mbps link-speed migration).
+2. Rebuild/reinstall the MunkiReport client package so Macs download the preflight (`scripts/install.sh` → `preflight.d/ethernet`). Server deploy alone does not update existing Macs.
+3. Verify after a check-in on the Ethernet client tab or listing.
+
 Configuration
 ---
 
@@ -19,9 +26,9 @@ Optional `.env` / module config (`config.php`):
 Client script
 ---
 
-* `scripts/ethernet` — Python 3 (`munkireport-python3`), version in `__version__`
+* `scripts/ethernet` — Python 3.10+ (`munkireport-python3`; the collector uses `match` syntax and `munkilib.FoundationPlist`), version in `__version__`
 * Install via module `install.sh` → `preflight.d/ethernet`
-* Output: `ethernet.plist` (array of devices; empty list when no hardware)
+* Output: `ethernet.plist` (array of devices; empty list when no hardware **or when the profiler read/parse fails** — an empty upload clears previous rows for that serial on the server, so verify on the Mac before assuming adapters were removed)
 * Speeds are **integers in megabit/s** (e.g. `1000` for 1 Gb/s). The server still accepts legacy text uploads (`1 Gb/s`, `ethernet_speed_1000`) and converts them.
 
 Local testing:
@@ -41,7 +48,7 @@ Table Schema
 * driver - varchar(255) - Kernel driver name
 * max_link_speed - integer - Maximum link speed in **Mbps**
 * current_link_speed - integer - Negotiated link speed in **Mbps** (live)
-* link_active - integer - `1` if ifconfig status is active, else `0`
+* link_active - integer - `1` active, `0` inactive, `NULL` unknown (ifconfig status not reported)
 * current_media - varchar(255) - ifconfig media string (live)
 * pcie_link_width - varchar(255) - PCIe link width
 * pcie_link_speed - varchar(255) - PCIe link speed
@@ -67,3 +74,8 @@ Lookup lives in `Ethernet_model` (not the client script). USB IDs verified again
 * `0x0bda` — Realtek Semiconductor Corp.
 * `0x17ef` — Lenovo
 * `0x1a86` — QinHeng Electronics
+
+Troubleshooting empty reports
+---
+
+An empty report clears previous rows (see Client script). On the Mac, run `sudo /usr/sbin/system_profiler SPEthernetDataType -xml` and `/sbin/ifconfig -a`. Also check that `ETHERNET_INCLUDE_USB=false` is not filtering USB adapters server-side, and that the collector ran under Python 3.10+.
